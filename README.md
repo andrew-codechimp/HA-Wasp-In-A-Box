@@ -3,7 +3,7 @@
 
 [![GitHub Activity][commits-shield]][commits]
 [![Downloads][download-latest-shield]]()
-[![Installs][marketplace-installs-shield]][hacs-install]
+[![Installs][marketplace-installs-shield]][marketplace-install]
 [![marketplace][marketplacebadge]][marketplace]
 [![License][license-shield]](LICENSE)
 
@@ -54,13 +54,11 @@ _Please ⭐ this repo on [GitHub][repository] if you find it useful_
 ![Helper Creation](https://raw.githubusercontent.com/andrew-codechimp/ha-wasp-in-a-box/main/images/helper-create.png "Helper Creation")
 
 <!-- ha-marketplace:exclude-start -->
-## Marketplace/HACS Installation
+## Installation
 
-[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=andrew-codechimp&repository=HA-Wasp-In-A-Box&category=Integration)
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=andrew-codechimp&repository=HA-Wasp-In-A-Box&category=Integration)
 
-Or search for Wasp in a Box within Marketplace/HACS if My Home Assistant does not work for you
-
-**Restart Home Assistant if using HACS**
+Or search for Wasp in a Box within Marketplace
 
 In the HA UI go to "Configuration" -> "Devices & services" -> "Helpers" click "+" and select "Wasp in a Box"
 
@@ -102,5 +100,3 @@ for:
 
 [marketplace-installs-shield]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json&query=%24.wasp_in_a_box.total&style=for-the-badge&label=Marketplace%20installs
 [marketplace-install]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=andrew-codechimp&repository=wasp_in_a_box&category=integration
-
-[hacs-install]: https://my.home-assistant.io/redirect/hacs_repository/?owner=andrew-codechimp&repository=HA-Wasp-In-A-Box&category=Integration

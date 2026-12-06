@@ -64,9 +64,9 @@ source .venv/bin/activate # Manual activation if needed
 
 ### Testing Patterns ([tests/](tests/))
 
-Tests use `pytest-homeassistant-custom-component`:
+Tests use `pytest-homeassistant`:
 ```python
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 # Pattern: Create source entities first, then helper config entry
 source_config_entry = MockConfigEntry()
@@ -92,7 +92,7 @@ Always test entity registry updates and config entry reloads.
   ```
 
 ### Entity Registry Handling
-- Use `er.async_validate_entity_id()` - returns entity_id or raises `vol.Invalid`
+- Use `er.async_validate_entity_id()` - returns entity_id or raises `probatio.Invalid`
 - Track source entity changes with `async_handle_source_entity_changes()` (removes helper if source removed)
 - Always handle registry updates in config entries
 
@@ -112,7 +112,7 @@ This is an `integration_type: "helper"` (not a device integration):
 
 - **Package manager**: `uv` (not pip/poetry)
 - Python version: `requires-python = ">=3.14.2"` in `pyproject.toml`
-- HA version: Currently `homeassistant==2026.8.0`, paired with `pytest-homeassistant-custom-component==0.13.354`.
+- HA version: Currently `homeassistant==2026.11.0`, paired with `pytest-homeassistant==2026.11.0`.
 - The dev group contains HA, its test plugin, mypy, and Ruff. Run full HA/device integrations from a separate development environment.
 - **All deps in `[dependency-groups]` dev section** - no production deps (empty `dependencies` list)
 
