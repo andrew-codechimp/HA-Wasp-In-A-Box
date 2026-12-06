@@ -120,6 +120,7 @@ class WaspInABoxSensor(BinarySensorEntity):
 
         await super().async_added_to_hass()
 
+        self.async_on_remove(self._async_cancel_timers)
         self.async_on_remove(
             async_track_state_change_event(
                 self.hass,
@@ -176,9 +177,14 @@ class WaspInABoxSensor(BinarySensorEntity):
             )
         )
 
-    async def async_will_remove_from_hass(self) -> None:
-        """Handle removal from hass."""
-        # Cancel any pending timers to prevent callbacks after removal
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to in-place entity ID changes."""
+        super().async_entity_id_changed(old_entity_id)
+
+    @callback
+    def _async_cancel_timers(self) -> None:
+        """Cancel pending door timers."""
         if self._door_closed_delay_timer is not None:
             self._door_closed_delay_timer()
             self._door_closed_delay_timer = None
@@ -389,14 +395,7 @@ class WaspInABoxSensor(BinarySensorEntity):
     async def async_reset(self) -> None:
         """Reset the occupancy sensor to off."""
 
-        # Cancel any pending timers
-        if self._door_closed_delay_timer is not None:
-            self._door_closed_delay_timer()
-            self._door_closed_delay_timer = None
-
-        if self._door_open_timeout_timer is not None:
-            self._door_open_timeout_timer()
-            self._door_open_timeout_timer = None
+        self._async_cancel_timers()
 
         # Reset internal state
         self._motion_was_detected = False

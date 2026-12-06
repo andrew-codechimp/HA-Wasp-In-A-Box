@@ -1,6 +1,9 @@
 """Tests for Wasp in a Box occupancy, source states, and timers."""
 
+from unittest.mock import patch
+
 import pytest
+from custom_components.wasp_in_a_box.binary_sensor import WaspInABoxSensor
 from custom_components.wasp_in_a_box.const import (
     ATTR_DOOR_SENSOR_STATE,
     ATTR_MOTION_SENSOR_STATE,
@@ -9,7 +12,7 @@ from custom_components.wasp_in_a_box.const import (
     DEFAULT_OPEN_DOOR_TIMEOUT,
 )
 from freezegun.api import FrozenDateTimeFactory
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     snapshot_platform,
 )
@@ -34,6 +37,84 @@ async def test_entity(
     """Test occupancy state, attributes, naming, and entity registry metadata."""
     await setup_integration(hass, mock_config_entry)
     await snapshot_platform(hass, entity_registry, snapshot, mock_config_entry.entry_id)
+
+
+async def test_rename_preserves_occupancy_timer(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    entity_registry: er.EntityRegistry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test renaming preserves the timer deadline and source subscriptions."""
+    await setup_integration(hass, mock_config_entry)
+    hass.states.async_set(DOOR_ENTITY_ID, "on")
+    await advance_time(hass, freezer, 10)
+    renamed_entity_id = "binary_sensor.renamed_occupancy"
+    entity_registry.async_update_entity(
+        OCCUPANCY_ENTITY_ID, new_entity_id=renamed_entity_id
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(OCCUPANCY_ENTITY_ID) is None
+    assert hass.states.get(renamed_entity_id).state == "on"
+
+    entity_registry.async_update_entity(
+        renamed_entity_id, new_entity_id=OCCUPANCY_ENTITY_ID
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(renamed_entity_id) is None
+    await advance_time(hass, freezer, DEFAULT_OPEN_DOOR_TIMEOUT - 11)
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "on"
+    await advance_time(hass, freezer, 1)
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "off"
+
+    hass.states.async_set(MOTION_ENTITY_ID, "on")
+    hass.states.async_set(DOOR_ENTITY_ID, "off")
+    await advance_time(hass, freezer, DEFAULT_DOOR_CLOSED_DELAY)
+    state = hass.states.get(OCCUPANCY_ENTITY_ID)
+    assert state.state == "on"
+    assert state.attributes[ATTR_MOTION_SENSOR_STATE] == "on"
+    assert state.attributes[ATTR_DOOR_SENSOR_STATE] == "off"
+
+
+@pytest.mark.parametrize(
+    ("motion", "door"),
+    [
+        pytest.param("on", "off", id="close-delay"),
+        pytest.param("off", "on", id="open-timeout"),
+    ],
+)
+async def test_failed_add_cancels_timer(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+    motion: str,
+    door: str,
+) -> None:
+    """Test that a timer started during addition is cancelled if addition fails."""
+    async_added_to_hass = WaspInABoxSensor.async_added_to_hass
+
+    async def fail_add(sensor: WaspInABoxSensor) -> None:
+        await async_added_to_hass(sensor)
+        hass.states.async_set(DOOR_ENTITY_ID, "off")
+        hass.states.async_set(MOTION_ENTITY_ID, motion)
+        hass.states.async_set(DOOR_ENTITY_ID, "on")
+        hass.states.async_set(DOOR_ENTITY_ID, door)
+        raise RuntimeError("Failed to add occupancy sensor")
+
+    mock_config_entry.add_to_hass(hass)
+    with (
+        patch.object(WaspInABoxSensor, "async_added_to_hass", fail_add),
+        patch(
+            "custom_components.wasp_in_a_box.binary_sensor.async_call_later"
+        ) as timer,
+    ):
+        await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert "Failed to add occupancy sensor" in caplog.text
+    assert hass.states.get(OCCUPANCY_ENTITY_ID) is None
+    timer.assert_called_once()
+    timer.return_value.assert_called_once_with()
 
 
 @pytest.mark.parametrize(

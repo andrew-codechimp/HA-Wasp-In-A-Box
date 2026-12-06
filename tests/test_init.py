@@ -11,15 +11,33 @@ from custom_components.wasp_in_a_box.const import (
     SERVICE_RESET,
 )
 from freezegun.api import FrozenDateTimeFactory
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from . import advance_time, setup_integration
 from .const import DOOR_ENTITY_ID, MOTION_ENTITY_ID, OCCUPANCY_ENTITY_ID
+
+
+@pytest.mark.parametrize(
+    "ha_version",
+    [
+        pytest.param("2026.10.0", id="previous-release"),
+        pytest.param("2026.11.0b6", id="prerelease"),
+    ],
+)
+async def test_reject_unsupported_home_assistant(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, ha_version: str
+) -> None:
+    """Test older Home Assistant versions are rejected during setup."""
+    with patch("custom_components.wasp_in_a_box.HA_VERSION", ha_version):
+        assert not await async_setup_component(hass, DOMAIN, {})
+
+    assert "requires at least Home Assistant version 2026.11.0" in caplog.text
 
 
 @pytest.mark.usefixtures("source_sensors")

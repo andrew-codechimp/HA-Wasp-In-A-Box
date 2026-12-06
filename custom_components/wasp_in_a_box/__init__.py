@@ -6,7 +6,7 @@ https://github.com/andrew-codechimp/HA-Wasp-In-A-Box
 
 from __future__ import annotations
 
-import voluptuous as vol
+import probatio
 from awesomeversion.awesomeversion import AwesomeVersion
 
 from homeassistant.config_entries import ConfigEntry
@@ -34,10 +34,10 @@ async def async_setup(
 ) -> bool:
     """Integration setup."""
 
-    if AwesomeVersion(HA_VERSION) < AwesomeVersion(MIN_HA_VERSION):  # pragma: no cover
+    if AwesomeVersion(HA_VERSION) < AwesomeVersion(MIN_HA_VERSION):
         msg = (
             "This integration requires at least Home Assistant version "
-            f" {MIN_HA_VERSION}, you are running version {HA_VERSION}."
+            f"{MIN_HA_VERSION}, you are running version {HA_VERSION}."
             " Please upgrade Home Assistant to continue using this integration."
         )
         LOGGER.critical(msg)
@@ -46,7 +46,7 @@ async def async_setup(
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Set up from a config entry."""
 
     entity_registry = er.async_get(hass)
@@ -60,7 +60,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         """
         try:
             return er.async_validate_entity_id(entity_registry, option_id)
-        except vol.Invalid:
+        except probatio.Invalid:
             LOGGER.warning(
                 "%s source entity %s is not in the registry; "
                 "helper will be unavailable until it appears",
@@ -104,18 +104,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
     )
 
-    entry.async_on_unload(entry.add_update_listener(config_entry_update_listener))
-
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    return True
 
-
-async def config_entry_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Update listener, called when the config entry options are changed."""
-    await hass.config_entries.async_reload(entry.entry_id)
-
-
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)

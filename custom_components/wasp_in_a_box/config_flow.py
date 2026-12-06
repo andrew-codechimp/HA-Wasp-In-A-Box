@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-import voluptuous as vol
+import probatio
 
 from homeassistant.components.binary_sensor import DOMAIN as BINARY_SENSOR_DOMAIN
 from homeassistant.components.input_boolean import DOMAIN as INPUT_BOOLEAN_DOMAIN
@@ -28,21 +28,21 @@ from .const import (
     DOMAIN,
 )
 
-OPTIONS_SCHEMA = vol.Schema(
+OPTIONS_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_WASP_ID): selector.EntitySelector(
+        probatio.Required(CONF_WASP_ID): selector.EntitySelector(
             selector.EntitySelectorConfig(
                 domain=[BINARY_SENSOR_DOMAIN, INPUT_BOOLEAN_DOMAIN],
                 multiple=False,
             ),
         ),
-        vol.Required(CONF_BOX_ID): selector.EntitySelector(
+        probatio.Required(CONF_BOX_ID): selector.EntitySelector(
             selector.EntitySelectorConfig(
                 domain=[BINARY_SENSOR_DOMAIN, INPUT_BOOLEAN_DOMAIN],
                 multiple=False,
             ),
         ),
-        vol.Required(
+        probatio.Required(
             CONF_DOOR_CLOSED_DELAY, default=DEFAULT_DOOR_CLOSED_DELAY
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
@@ -52,7 +52,7 @@ OPTIONS_SCHEMA = vol.Schema(
                 mode=selector.NumberSelectorMode.BOX,
             ),
         ),
-        vol.Required(
+        probatio.Required(
             CONF_DOOR_OPEN_TIMEOUT, default=DEFAULT_OPEN_DOOR_TIMEOUT
         ): selector.NumberSelector(
             selector.NumberSelectorConfig(
@@ -62,15 +62,15 @@ OPTIONS_SCHEMA = vol.Schema(
                 mode=selector.NumberSelectorMode.BOX,
             ),
         ),
-        vol.Required(
+        probatio.Required(
             CONF_IMMEDIATE_ON, default=DEFAULT_IMMEDIATE_ON
         ): selector.BooleanSelector(),
     }
 )
 
-CONFIG_SCHEMA = vol.Schema(
+CONFIG_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_NAME): selector.TextSelector(
+        probatio.Required(CONF_NAME): selector.TextSelector(
             selector.TextSelectorConfig(
                 type=selector.TextSelectorType.TEXT, autocomplete="off"
             ),
@@ -92,6 +92,7 @@ class ConfigFlowHandler(SchemaConfigFlowHandler, domain=DOMAIN):
 
     config_flow = CONFIG_FLOW
     options_flow = OPTIONS_FLOW
+    options_flow_reloads = True
 
     VERSION = 1
     MINOR_VERSION = 1
