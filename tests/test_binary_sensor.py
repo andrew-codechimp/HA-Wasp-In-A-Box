@@ -201,6 +201,38 @@ async def test_door_closed_delay(
 
 
 @pytest.mark.parametrize(
+    "mock_config_entry", [{CONF_IMMEDIATE_ON: False}], indirect=True
+)
+@pytest.mark.parametrize(
+    ("motion_after_first_report", "expected"),
+    [
+        pytest.param("on", "on", id="still-occupied"),
+        pytest.param("off", "off", id="quick-exit"),
+    ],
+)
+async def test_motion_waits_for_close_delay(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    motion_after_first_report: str,
+    expected: str,
+) -> None:
+    """Test motion cannot turn occupancy on early with Immediate on disabled."""
+    await setup_integration(hass, mock_config_entry)
+    hass.states.async_set(DOOR_ENTITY_ID, "on")
+    hass.states.async_set(DOOR_ENTITY_ID, "off")
+    hass.states.async_set(MOTION_ENTITY_ID, "on")
+    await hass.async_block_till_done()
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "off"
+
+    hass.states.async_set(MOTION_ENTITY_ID, motion_after_first_report)
+    await advance_time(hass, freezer, DEFAULT_DOOR_CLOSED_DELAY - 1)
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "off"
+    await advance_time(hass, freezer, 1)
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == expected
+
+
+@pytest.mark.parametrize(
     ("door", "seconds"),
     [
         pytest.param("off", DEFAULT_DOOR_CLOSED_DELAY, id="close-delay"),
@@ -230,6 +262,30 @@ async def test_door_attributes_preserve_timer(
     await advance_time(hass, freezer, seconds - 11)
     assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "on"
     await advance_time(hass, freezer, 1)
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "off"
+
+
+@pytest.mark.parametrize(
+    "elapsed",
+    [
+        pytest.param(DEFAULT_OPEN_DOOR_TIMEOUT - 1, id="before-timeout"),
+        pytest.param(DEFAULT_OPEN_DOOR_TIMEOUT, id="after-timeout"),
+    ],
+)
+async def test_motion_attributes_preserve_open_timeout(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    elapsed: int,
+) -> None:
+    """Test motion attribute changes do not extend or restart the open timeout."""
+    await setup_integration(hass, mock_config_entry)
+    hass.states.async_set(DOOR_ENTITY_ID, "on")
+    assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "on"
+    await advance_time(hass, freezer, elapsed)
+    hass.states.async_set(MOTION_ENTITY_ID, "off", {"battery_level": 90})
+    await hass.async_block_till_done()
+    await advance_time(hass, freezer, DEFAULT_OPEN_DOOR_TIMEOUT - elapsed)
     assert hass.states.get(OCCUPANCY_ENTITY_ID).state == "off"
 
 
