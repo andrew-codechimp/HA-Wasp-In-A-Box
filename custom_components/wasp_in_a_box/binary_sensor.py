@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
     Event,
     EventStateChangedData,
     HomeAssistant,
+    State,
     callback,
 )
 from homeassistant.helpers import entity_registry as er
@@ -30,25 +31,32 @@ from homeassistant.helpers.event import (
 from .const import (
     ATTR_DOOR_SENSOR_STATE,
     ATTR_MOTION_SENSOR_STATE,
-    CONF_BOX_ID,
     CONF_DOOR_CLOSED_DELAY,
     CONF_DOOR_OPEN_TIMEOUT,
     CONF_IMMEDIATE_ON,
-    CONF_WASP_ID,
     LOGGER,
     SERVICE_RESET,
 )
 
+if TYPE_CHECKING:
+    from . import WaspInABoxConfigEntry
+
+
+def _source_state(state: State | None) -> str:
+    """Normalize a missing or unavailable source state."""
+    if state is None or state.state == STATE_UNAVAILABLE:
+        return STATE_UNKNOWN
+    return state.state
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: WaspInABoxConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> bool:
     """Initialize config entry."""
 
-    wasp_entity_id: str = config_entry.options[CONF_WASP_ID]
-    box_entity_id: str = config_entry.options[CONF_BOX_ID]
+    wasp_entity_id, box_entity_id = config_entry.runtime_data
     delay = config_entry.options[CONF_DOOR_CLOSED_DELAY]
     timeout = config_entry.options[CONF_DOOR_OPEN_TIMEOUT]
     immediate_on = config_entry.options[CONF_IMMEDIATE_ON]
@@ -91,8 +99,6 @@ class WaspInABoxSensor(BinarySensorEntity):
     _door_closed_delay_timer: CALLBACK_TYPE | None = None
     _door_open_timeout_timer: CALLBACK_TYPE | None = None
     _motion_was_detected: bool = False
-    _awaiting_first_wasp_state: bool = True
-    _awaiting_first_box_state: bool = True
 
     def __init__(  # noqa: PLR0913
         self,
@@ -151,31 +157,11 @@ class WaspInABoxSensor(BinarySensorEntity):
                 self._box_entity_id,
             )
 
-        # Always replay current state. If a source is missing the state will
-        # be None and the listener will set our internal state to UNKNOWN.
-        wasp_state = self.hass.states.get(self._wasp_entity_id)
-        self._async_wasp_state_listener(
-            Event(
-                "",
-                {
-                    "entity_id": self._wasp_entity_id,
-                    "new_state": wasp_state,
-                    "old_state": None,
-                },
-            )
-        )
-
-        box_state = self.hass.states.get(self._box_entity_id)
-        self._async_box_state_listener(
-            Event(
-                "",
-                {
-                    "entity_id": self._box_entity_id,
-                    "new_state": box_state,
-                    "old_state": None,
-                },
-            )
-        )
+        self._wasp_state = _source_state(self.hass.states.get(self._wasp_entity_id))
+        self._box_state = _source_state(self.hass.states.get(self._box_entity_id))
+        if self._wasp_state == STATE_OFF and self._box_state == STATE_ON:
+            self._async_start_door_open_timeout()
+        self._calculate_occupancy()
 
     @callback
     def async_entity_id_changed(self, old_entity_id: str) -> None:
@@ -224,24 +210,16 @@ class WaspInABoxSensor(BinarySensorEntity):
         new_state = event.data["new_state"]
         old_state = event.data.get("old_state")
 
-        if self._awaiting_first_wasp_state:
-            self._awaiting_first_wasp_state = False
+        if (
+            new_state is not None
+            and old_state is not None
+            and new_state.state == old_state.state
+        ):
             return
 
         LOGGER.debug("Wasp state changed from %s to %s", old_state, new_state)
 
-        if (
-            new_state is None
-            or new_state.state is None
-            or new_state.state
-            in [
-                STATE_UNKNOWN,
-                STATE_UNAVAILABLE,
-            ]
-        ):
-            self._wasp_state = STATE_UNKNOWN
-        else:
-            self._wasp_state = new_state.state
+        self._wasp_state = _source_state(new_state)
 
         # Cancel any existing timeout timer
         if self._door_open_timeout_timer is not None:
@@ -251,25 +229,17 @@ class WaspInABoxSensor(BinarySensorEntity):
         if self._wasp_state == STATE_OFF and (
             self._box_state in [STATE_ON, STATE_UNKNOWN]
         ):
-            LOGGER.debug(
-                "Motion unoccupied and door open, waiting %s seconds before recalculating",
-                self._timeout,
-            )
-            self._door_open_timeout_timer = async_call_later(
-                self.hass, self._timeout, self._async_door_open_timeout_callback
-            )
+            self._async_start_door_open_timeout()
 
-        self.async_calculate_state()
+        if self._immediate_on or self._door_closed_delay_timer is None:
+            self._calculate_occupancy()
+        self.async_write_ha_state()
 
     @callback
     def _async_box_state_listener(self, event: Event[EventStateChangedData]) -> None:
         """Handle the box sensor state changes."""
         new_state = event.data["new_state"]
         old_state = event.data.get("old_state")
-
-        if self._awaiting_first_box_state:
-            self._awaiting_first_box_state = False
-            return
 
         # Attribute updates must not disturb pending door timers.
         if (
@@ -281,60 +251,38 @@ class WaspInABoxSensor(BinarySensorEntity):
 
         LOGGER.debug("Box state changed from %s to %s", old_state, new_state)
 
-        if self._door_open_timeout_timer is not None:
-            self._door_open_timeout_timer()
-            self._door_open_timeout_timer = None
+        self._async_cancel_timers()
+        self._box_state = _source_state(new_state)
 
         if (
-            new_state is None
-            or new_state.state is None
-            or new_state.state
-            in [
-                STATE_UNKNOWN,
-                STATE_UNAVAILABLE,
-            ]
+            old_state is not None
+            and old_state.state == STATE_ON
+            and self._box_state == STATE_OFF
         ):
-            self._box_state = STATE_UNKNOWN
-        else:
-            # Check if door just closed (transition from open to closed)
-            door_just_closed = (
-                old_state is not None
-                and old_state.state == STATE_ON
-                and new_state.state == STATE_OFF
+            LOGGER.debug(
+                "Door closed, waiting %s seconds before recalculating", self._delay
             )
-
-            self._box_state = new_state.state
-
-            if door_just_closed:
-                # Cancel any existing timer
-                if self._door_closed_delay_timer is not None:
-                    self._door_closed_delay_timer()
-                    self._door_closed_delay_timer = None
-
-                # Set a delay before recalculating state
-                LOGGER.debug(
-                    "Door closed, waiting %s seconds before recalculating", self._delay
-                )
-                self._door_closed_delay_timer = async_call_later(
-                    self.hass, self._delay, self._async_door_closed_delay_callback
-                )
-                return
-
-        # Cancel any pending timer if door opens or state becomes unknown
-        if self._door_closed_delay_timer is not None:
-            self._door_closed_delay_timer()
-            self._door_closed_delay_timer = None
+            self._door_closed_delay_timer = async_call_later(
+                self.hass, self._delay, self._async_door_closed_delay_callback
+            )
+            return
 
         if self._wasp_state == STATE_OFF and self._box_state == STATE_ON:
-            LOGGER.debug(
-                "Motion unoccupied and door open, waiting %s seconds before recalculating",
-                self._timeout,
-            )
-            self._door_open_timeout_timer = async_call_later(
-                self.hass, self._timeout, self._async_door_open_timeout_callback
-            )
+            self._async_start_door_open_timeout()
 
-        self.async_calculate_state()
+        self._calculate_occupancy()
+        self.async_write_ha_state()
+
+    @callback
+    def _async_start_door_open_timeout(self) -> None:
+        """Start the open-door timeout."""
+        LOGGER.debug(
+            "Motion unoccupied and door open, waiting %s seconds before recalculating",
+            self._timeout,
+        )
+        self._door_open_timeout_timer = async_call_later(
+            self.hass, self._timeout, self._async_door_open_timeout_callback
+        )
 
     @callback
     def _async_door_closed_delay_callback(self, _now: datetime) -> None:
@@ -342,7 +290,8 @@ class WaspInABoxSensor(BinarySensorEntity):
         self._door_closed_delay_timer = None
         LOGGER.debug("Door closed delay expired, recalculating state")
         self._motion_was_detected = False
-        self.async_calculate_state()
+        self._calculate_occupancy()
+        self.async_write_ha_state()
 
     @callback
     def _async_door_open_timeout_callback(self, _now: datetime) -> None:
@@ -355,8 +304,7 @@ class WaspInABoxSensor(BinarySensorEntity):
         self._state = STATE_OFF
         self.async_write_ha_state()
 
-    @callback
-    def async_calculate_state(self) -> None:
+    def _calculate_occupancy(self) -> None:
         """Calculate the state based on wasp and box states."""
         LOGGER.debug(
             "Calculating state: wasp_state=%s, box_state=%s, motion_was_detected=%s",
@@ -367,7 +315,6 @@ class WaspInABoxSensor(BinarySensorEntity):
 
         if self._wasp_state == STATE_UNKNOWN:
             self._state = STATE_UNKNOWN
-            self.async_write_ha_state()
             return
 
         # Room is occupied when door is closed (box 'off') and motion detected (wasp 'on')
@@ -389,8 +336,6 @@ class WaspInABoxSensor(BinarySensorEntity):
             self._state = STATE_ON
 
         self._motion_was_detected = motion_detected
-
-        self.async_write_ha_state()
 
     async def async_reset(self) -> None:
         """Reset the occupancy sensor to off."""
