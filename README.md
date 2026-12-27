@@ -49,7 +49,9 @@ A reset action is provided that will set the state to unoccupied and cancel any 
 
 _Please ⭐ this repo on [GitHub][repository] if you find it useful_
 
-[!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/yellow_img.png)](https://www.buymeacoffee.com/codechimp)
+<a href="https://www.buymeacoffee.com/codechimp">
+  <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" width="273">
+</a>
 
 ![Helper Creation](https://raw.githubusercontent.com/andrew-codechimp/ha-wasp-in-a-box/main/images/helper-create.png "Helper Creation")
 
